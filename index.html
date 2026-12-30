@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#0b0e1a">
+<title>3D ルービックキューブ</title>
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;overflow:hidden;background:#0b0e1a;color:#eef1ff;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",sans-serif;
+    -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+  #wrap{position:fixed;inset:0;background:
+      radial-gradient(110% 80% at 50% -10%,#2c3778 0%,#171d3d 45%,#090c18 100%);}
+  #glow{position:absolute;left:50%;top:50%;width:70vmin;height:70vmin;transform:translate(-50%,-50%);
+    background:radial-gradient(circle,rgba(96,140,255,.22) 0%,rgba(96,140,255,0) 68%);pointer-events:none}
+  canvas{position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+  canvas:active{cursor:grabbing}
+
+  header{position:absolute;top:0;left:0;right:0;padding:16px 18px;display:flex;justify-content:space-between;
+    align-items:flex-start;gap:12px;pointer-events:none}
+  .brand .title{font-size:15px;font-weight:800;letter-spacing:.1em;text-shadow:0 2px 12px rgba(0,0,0,.5)}
+  .brand .hint{font-size:11px;opacity:.6;margin-top:6px;line-height:1.7}
+  .hud{display:flex;gap:8px}
+  .stat{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.13);border-radius:14px;
+    padding:8px 12px;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);text-align:center;min-width:86px}
+  .stat .k{font-size:9px;letter-spacing:.16em;opacity:.6;font-weight:700}
+  .stat .v{font-size:19px;font-weight:800;font-variant-numeric:tabular-nums;margin-top:3px;line-height:1.1}
+  .stat .v.small{font-size:15px;line-height:1.45}
+
+  footer{position:absolute;left:0;right:0;bottom:0;padding:14px 16px calc(14px + env(safe-area-inset-bottom));
+    display:flex;justify-content:center;gap:10px;flex-wrap:wrap}
+  button{font-family:inherit;color:#eef1ff;border:1px solid rgba(255,255,255,.16);border-radius:999px;
+    background:rgba(255,255,255,.08);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+    font-size:14px;font-weight:700;padding:12px 20px;cursor:pointer;transition:transform .12s,background .2s,border-color .2s;
+    letter-spacing:.04em}
+  button:hover{background:rgba(255,255,255,.16);border-color:rgba(255,255,255,.3)}
+  button:active{transform:scale(.96)}
+  button.primary{background:linear-gradient(135deg,#5b7cff,#9a5cff);border-color:transparent;
+    box-shadow:0 8px 24px rgba(92,110,255,.45)}
+  button.primary:hover{filter:brightness(1.1);background:linear-gradient(135deg,#5b7cff,#9a5cff)}
+
+  .win{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;
+    opacity:0;transition:opacity .35s}
+  .win.show{opacity:1;pointer-events:auto}
+  .winCard{background:rgba(16,20,42,.82);border:1px solid rgba(255,255,255,.18);border-radius:24px;
+    padding:26px 30px;text-align:center;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+    box-shadow:0 24px 60px rgba(0,0,0,.55);transform:translateY(14px) scale(.96);transition:transform .4s cubic-bezier(.2,1.4,.4,1)}
+  .win.show .winCard{transform:translateY(0) scale(1)}
+  .winTitle{font-size:28px;font-weight:900;letter-spacing:.12em;
+    background:linear-gradient(135deg,#ffd23f,#ff8a1e 45%,#ff5d8f 80%,#7d8cff);
+    -webkit-background-clip:text;background-clip:text;color:transparent}
+  .winStats{margin:12px 0 20px;font-size:14px;opacity:.85}
+  .winStats b{font-size:18px;font-variant-numeric:tabular-nums}
+  .keyhint{position:absolute;right:18px;bottom:calc(20px + env(safe-area-inset-bottom));font-size:10px;opacity:.38;
+    text-align:right;line-height:1.7;pointer-events:none}
+  @media (max-width:560px){
+    .brand .hint{max-width:170px}
+    .stat{min-width:72px;padding:7px 9px}
+    .stat .v{font-size:16px}
+    .keyhint{display:none}
+    button{padding:11px 16px;font-size:13px}
+  }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="glow"></div>
+  <canvas id="c"></canvas>
+
+  <header>
+    <div class="brand">
+      <div class="title">3D ルービックキューブ</div>
+      <div class="hint">面をドラッグで回転<br>背景をドラッグで視点回転</div>
+    </div>
+    <div class="hud">
+      <div class="stat"><div class="k">TIME</div><div class="v" id="time">00:00.00</div></div>
+      <div class="stat"><div class="k">MOVES</div><div class="v" id="moves">0</div></div>
+    </div>
+  </header>
+
+  <footer>
+    <button id="btnScramble" class="primary">シャッフル</button>
+    <button id="btnReset">最初から</button>
+    <button id="btnView">視点リセット</button>
+  </footer>
+
+  <div class="keyhint">キーボード: U D L R F B<br>Shift で逆回転</div>
+
+  <div class="win" id="win">
+    <div class="winCard">
+      <div class="winTitle">そろった！</div>
+      <div class="winStats">タイム <b id="winTime">00:00.00</b> ／ <b id="winMoves">0</b> 手</div>
+      <button id="btnAgain" class="primary">もう一度あそぶ</button>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from './three.module.min.js';
+
+/* ---------------- renderer / scene ---------------- */
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 100);
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x2a3266, 1.35));
+const key = new THREE.DirectionalLight(0xffffff, 2.4);
+key.position.set(6, 10, 8);
+scene.add(key);
+const fill = new THREE.DirectionalLight(0xbcd0ff, 1.1);
+fill.position.set(-8, -4, -9);
+scene.add(fill);
+const rim = new THREE.DirectionalLight(0xffffff, 0.9);
+rim.position.set(-6, 6, 7);
+scene.add(rim);
+
+/* ---------------- cube construction ---------------- */
+const SP = 1.0;           // spacing between cubie centers
+const BODY = 0.965;       // cubie body size
+const STK = 0.80;         // sticker size
+
+const FACES = [
+  { name: 'R', axis: 'x', sign:  1, color: 0xe63946 }, // right  : red
+  { name: 'L', axis: 'x', sign: -1, color: 0xff8a1e }, // left   : orange
+  { name: 'U', axis: 'y', sign:  1, color: 0xf7f8fc }, // up     : white
+  { name: 'D', axis: 'y', sign: -1, color: 0xffd23f }, // down   : yellow
+  { name: 'F', axis: 'z', sign:  1, color: 0x2bb673 }, // front  : green
+  { name: 'B', axis: 'z', sign: -1, color: 0x2d6cdf }, // back   : blue
+];
+
+function roundedRectShape(w, h, r) {
+  const s = new THREE.Shape();
+  const x = -w / 2, y = -h / 2;
+  s.moveTo(x + r, y);
+  s.lineTo(x + w - r, y);
+  s.quadraticCurveTo(x + w, y, x + w, y + r);
+  s.lineTo(x + w, y + h - r);
+  s.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  s.lineTo(x + r, y + h);
+  s.quadraticCurveTo(x, y + h, x, y + h - r);
+  s.lineTo(x, y + r);
+  s.quadraticCurveTo(x, y, x + r, y);
+  return s;
+}
+const stickerGeo = new THREE.ShapeGeometry(roundedRectShape(STK, STK, 0.13), 8);
+const bodyGeo = new THREE.BoxGeometry(BODY, BODY, BODY);
+const bodyMat = new THREE.MeshStandardMaterial({ color: 0x0d0f17, roughness: 0.55, metalness: 0.15 });
+
+const cubeGroup = new THREE.Group();
+scene.add(cubeGroup);
+
+const cubies = [];
+const stickers = [];
+
+function makeSticker(color) {
+  return new THREE.MeshStandardMaterial({
+    color, roughness: 0.32, metalness: 0.02,
+    emissive: color, emissiveIntensity: 0.10
+  });
+}
+const stickerMats = {};
+FACES.forEach(f => { stickerMats[f.name] = makeSticker(f.color); });
+
+function buildCube() {
+  for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) for (const z of [-1, 0, 1]) {
+    if (x === 0 && y === 0 && z === 0) continue;
+    const cubie = new THREE.Group();
+    cubie.position.set(x * SP, y * SP, z * SP);
+    cubie.userData.home = cubie.position.clone();
+
+    const body = new THREE.Mesh(bodyGeo, bodyMat);
+    cubie.add(body);
+
+    for (const f of FACES) {
+      const c = f.axis === 'x' ? x : f.axis === 'y' ? y : z;
+      if (c !== f.sign) continue;
+      const home = new THREE.Vector3(f.axis === 'x' ? f.sign : 0, f.axis === 'y' ? f.sign : 0, f.axis === 'z' ? f.sign : 0);
+      const st = new THREE.Mesh(stickerGeo, stickerMats[f.name]);
+      st.position.copy(home).multiplyScalar(BODY / 2 + 0.006);
+      if (f.axis === 'x') st.rotation.y = f.sign * Math.PI / 2;
+      else if (f.axis === 'y') st.rotation.x = -f.sign * Math.PI / 2;
+      else if (f.sign < 0) st.rotation.y = Math.PI;
+      st.userData.isSticker = true;
+      st.userData.homeNormal = home.clone();
+      cubie.add(st);
+      stickers.push({ cubie, home });
+    }
+    cubeGroup.add(cubie);
+    cubies.push(cubie);
+  }
+}
+buildCube();
+
+/* ---------------- move engine ---------------- */
+// Clockwise (viewed from outside the face) = rotation by -90° around the outward normal.
+const MOVES = {
+  U: { axis: 'y', layer:  1, dir: -1 },
+  D: { axis: 'y', layer: -1, dir:  1 },
+  R: { axis: 'x', layer:  1, dir: -1 },
+  L: { axis: 'x', layer: -1, dir:  1 },
+  F: { axis: 'z', layer:  1, dir: -1 },
+  B: { axis: 'z', layer: -1, dir:  1 },
+};
+
+const queue = [];
+let active = null;
+let phase = 'idle';           // idle | scrambling | playing | solved
+let scrambleLeft = 0;
+let moves = 0;
+let startTime = null;
+let elapsed = 0;
+let finalTime = 0;
+
+const _m4 = new THREE.Matrix4();
+function snapCubie(c) {
+  c.position.set(Math.round(c.position.x), Math.round(c.position.y), Math.round(c.position.z));
+  _m4.makeRotationFromQuaternion(c.quaternion);
+  const e = _m4.elements;
+  for (const i of [0, 1, 2, 4, 5, 6, 8, 9, 10]) e[i] = Math.round(e[i]);
+  c.quaternion.setFromRotationMatrix(_m4);
+}
+
+function enqueue(m) { queue.push(m); }
+
+function startNext() {
+  if (active || queue.length === 0) return;
+  const m = queue.shift();
+  const pivot = new THREE.Object3D();
+  cubeGroup.add(pivot);
+  cubeGroup.updateMatrixWorld(true);
+  const affected = cubies.filter(c => Math.round(c.position[m.axis]) === m.layer);
+  affected.forEach(c => pivot.attach(c));
+  active = { ...m, pivot, affected, t: 0, target: m.dir * Math.PI / 2 };
+}
+
+function finishActive() {
+  const a = active;
+  active = null;
+  a.pivot.rotation[a.axis] = a.target;
+  a.pivot.updateMatrixWorld(true);
+  a.affected.forEach(c => { cubeGroup.attach(c); snapCubie(c); });
+  cubeGroup.remove(a.pivot);
+
+  if (a.kind === 'scramble') {
+    scrambleLeft--;
+    if (scrambleLeft <= 0) {
+      phase = 'playing';
+      startTime = null;
+      elapsed = 0;
+      moves = 0;
+      updateHud();
+    }
+  } else if (a.kind === 'user') {
+    moves++;
+    updateHud();
+    if (phase === 'playing' && isSolved()) onSolved();
+  }
+}
+
+function isSolved() {
+  for (const s of stickers) {
+    const n = s.home.clone().applyQuaternion(s.cubie.quaternion);
+    if (n.dot(s.home) < 0.9) return false;
+  }
+  return true;
+}
+
+/* ---------------- state control ---------------- */
+const $time = document.getElementById('time');
+const $moves = document.getElementById('moves');
+const $win = document.getElementById('win');
+
+function fmt(ms) {
+  const t = Math.max(0, ms);
+  const m = Math.floor(t / 60000);
+  const s = Math.floor((t % 60000) / 1000);
+  const cs = Math.floor((t % 1000) / 10);
+  return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0') + '.' + String(cs).padStart(2, '0');
+}
+function updateHud() {
+  $moves.textContent = String(moves);
+  $time.textContent = fmt(elapsed);
+}
+
+function cancelEverything() {
+  queue.length = 0;
+  if (active) {
+    const a = active; active = null;
+    a.pivot.rotation[a.axis] = a.target;
+    a.pivot.updateMatrixWorld(true);
+    a.affected.forEach(c => { cubeGroup.attach(c); snapCubie(c); });
+    cubeGroup.remove(a.pivot);
+  }
+}
+
+function resetCube() {
+  cancelEverything();
+  cubies.forEach(c => { c.position.copy(c.userData.home); c.quaternion.identity(); });
+  phase = 'idle';
+  scrambleLeft = 0;
+  moves = 0;
+  startTime = null;
+  elapsed = 0;
+  $win.classList.remove('show');
+  updateHud();
+}
+
+function scramble() {
+  resetCube();
+  phase = 'scrambling';
+  const faces = ['U', 'D', 'L', 'R', 'F', 'B'];
+  let prev = '';
+  const n = 22;
+  for (let i = 0; i < n; i++) {
+    let f;
+    do { f = faces[(Math.random() * faces.length) | 0]; } while (f === prev);
+    prev = f;
+    const d = MOVES[f];
+    const prime = Math.random() < 0.5;
+    queue.push({ axis: d.axis, layer: d.layer, dir: prime ? -d.dir : d.dir, dur: 95, kind: 'scramble' });
+  }
+  scrambleLeft = n;
+  updateHud();
+}
+
+function onSolved() {
+  phase = 'solved';
+  finalTime = elapsed;
+  $win.querySelector('#winTime').textContent = fmt(finalTime);
+  $win.querySelector('#winMoves').textContent = String(moves);
+  $win.classList.add('show');
+}
+
+document.getElementById('btnScramble').addEventListener('click', scramble);
+document.getElementById('btnReset').addEventListener('click', resetCube);
+document.getElementById('btnAgain').addEventListener('click', scramble);
+document.getElementById('btnView').addEventListener('click', () => {
+  thetaT = 0.72; phiT = 1.02; radiusT = 7.4;
+});
+
+/* ---------------- camera orbit ---------------- */
+let theta = 0.72, phi = 1.02, radius = 7.4;
+let thetaT = theta, phiT = phi, radiusT = radius;
+
+function updateCamera() {
+  theta += (thetaT - theta) * 0.25;
+  phi += (phiT - phi) * 0.25;
+  radius += (radiusT - radius) * 0.2;
+  const sp = Math.sin(phi);
+  camera.position.set(radius * sp * Math.sin(theta), radius * Math.cos(phi), radius * sp * Math.cos(theta));
+  camera.lookAt(0, 0, 0);
+}
+
+/* ---------------- pointer interaction ---------------- */
+const raycaster = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+let drag = null;
+
+function snapAxis(v) {
+  const ax = Math.abs(v.x), ay = Math.abs(v.y), az = Math.abs(v.z);
+  if (ax >= ay && ax >= az) return new THREE.Vector3(Math.sign(v.x), 0, 0);
+  if (ay >= az) return new THREE.Vector3(0, Math.sign(v.y), 0);
+  return new THREE.Vector3(0, 0, Math.sign(v.z));
+}
+function toScreen(p, rect) {
+  const v = p.clone().project(camera);
+  return new THREE.Vector2((v.x * 0.5 + 0.5) * rect.width, (-v.y * 0.5 + 0.5) * rect.height);
+}
+
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+canvas.addEventListener('pointerdown', e => {
+  const rect = canvas.getBoundingClientRect();
+  const busy = active || queue.length > 0;
+  let mode = 'orbit';
+  let info = null;
+
+  if (!busy && phase !== 'scrambling') {
+    ndc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    ndc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(ndc, camera);
+    const hits = raycaster.intersectObjects(cubeGroup.children, true);
+    if (hits.length) {
+      const hit = hits[0];
+      const obj = hit.object;
+      if (obj.parent && obj.parent.userData && obj.parent.userData.home) {
+        let nLocal;
+        if (obj.userData.isSticker) nLocal = obj.userData.homeNormal.clone();
+        else if (hit.face) nLocal = hit.face.normal.clone();
+        if (nLocal) {
+          const n = snapAxis(nLocal.applyQuaternion(obj.parent.quaternion));
+          const p = obj.parent.position.clone().round();
+          info = { n, p, hitPoint: hit.point.clone(), cubie: obj.parent };
+          mode = 'turn';
+        }
+      }
+    }
+  }
+
+  drag = { id: e.pointerId, mode, x0: e.clientX, y0: e.clientY, decided: false, info };
+  try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+});
+
+canvas.addEventListener('pointermove', e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  const dx = e.clientX - drag.x0;
+  const dy = e.clientY - drag.y0;
+
+  if (drag.mode === 'orbit') {
+    thetaT -= dx * 0.0075;
+    phiT = Math.min(Math.PI - 0.22, Math.max(0.22, phiT - dy * 0.0075));
+    drag.x0 = e.clientX;
+    drag.y0 = e.clientY;
+    return;
+  }
+
+  if (drag.mode === 'turn' && !drag.decided) {
+    if (Math.hypot(dx, dy) < 10) return;
+    drag.decided = true;
+    const rect = canvas.getBoundingClientRect();
+    const dragVec = new THREE.Vector2(dx, dy);
+    const n = drag.info.n;
+    let best = null;
+    for (const a of ['x', 'y', 'z']) {
+      if (Math.abs(n[a]) > 0.5) continue;
+      const v = new THREE.Vector3(a === 'x' ? 1 : 0, a === 'y' ? 1 : 0, a === 'z' ? 1 : 0);
+      const p0 = toScreen(drag.info.hitPoint, rect);
+      const p1 = toScreen(drag.info.hitPoint.clone().addScaledVector(v, 0.6), rect);
+      const d2 = p1.sub(p0);
+      if (d2.length() < 1e-4) continue;
+      d2.normalize();
+      const score = dragVec.dot(d2);
+      if (!best || Math.abs(score) > Math.abs(best.score)) best = { v, score };
+    }
+    if (best) {
+      const t = best.v.clone().multiplyScalar(Math.sign(best.score));
+      const r = new THREE.Vector3().crossVectors(n, t);
+      const axis = Math.abs(r.x) > 0.5 ? 'x' : Math.abs(r.y) > 0.5 ? 'y' : 'z';
+      const dir = Math.sign(r[axis]);
+      const layer = Math.round(drag.info.p[axis]);
+      if (phase === 'playing' && startTime === null) startTime = performance.now();
+      enqueue({ axis, layer, dir, dur: 170, kind: 'user' });
+    }
+  }
+});
+
+function endDrag(e) {
+  if (drag && drag.id === e.pointerId) drag = null;
+}
+canvas.addEventListener('pointerup', endDrag);
+canvas.addEventListener('pointercancel', endDrag);
+
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  radiusT = Math.min(13, Math.max(5.2, radiusT * (1 + e.deltaY * 0.0012)));
+}, { passive: false });
+
+/* pinch zoom */
+const touches = new Map();
+canvas.addEventListener('pointerdown', e => { touches.set(e.pointerId, { x: e.clientX, y: e.clientY }); });
+canvas.addEventListener('pointermove', e => {
+  if (!touches.has(e.pointerId)) return;
+  if (touches.size === 2) {
+    const prev = [...touches.entries()];
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const now = [...touches.entries()];
+    const d0 = Math.hypot(prev[0][1].x - prev[1][1].x, prev[0][1].y - prev[1][1].y);
+    const d1 = Math.hypot(now[0][1].x - now[1][1].x, now[0][1].y - now[1][1].y);
+    if (d0 > 0 && d1 > 0) radiusT = Math.min(13, Math.max(5.2, radiusT * (d0 / d1)));
+  } else {
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  }
+});
+canvas.addEventListener('pointerup', e => touches.delete(e.pointerId));
+canvas.addEventListener('pointercancel', e => touches.delete(e.pointerId));
+
+/* keyboard */
+window.addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key.toUpperCase();
+  if (!MOVES[k]) return;
+  if (phase === 'scrambling' || active || queue.length > 0) return;
+  const d = MOVES[k];
+  const dir = e.shiftKey ? -d.dir : d.dir;
+  if (phase === 'playing' && startTime === null) startTime = performance.now();
+  enqueue({ axis: d.axis, layer: d.layer, dir, dur: 150, kind: 'user' });
+});
+
+/* ---------------- resize ---------------- */
+function resize() {
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  // keep the cube comfortably framed on narrow (portrait) screens
+  const aspect = w / h;
+  camera.fov = aspect < 0.85 ? 36 / Math.max(0.55, aspect * 1.35) : 36;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+resize();
+
+/* ---------------- main loop ---------------- */
+const clock = new THREE.Clock();
+function easeInOut(t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
+
+function tick() {
+  requestAnimationFrame(tick);
+  const dt = Math.min(clock.getDelta(), 0.05) * 1000;
+
+  if (active) {
+    active.t = Math.min(1, active.t + dt / active.dur);
+    active.pivot.rotation[active.axis] = active.target * easeInOut(active.t);
+    if (active.t >= 1) finishActive();
+  }
+  startNext();
+
+  if (phase === 'playing' && startTime !== null) {
+    elapsed = performance.now() - startTime;
+    $time.textContent = fmt(elapsed);
+  }
+
+  updateCamera();
+  renderer.render(scene, camera);
+}
+tick();
+updateHud();
+</script>
+</body>
+</html>
